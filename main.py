@@ -24,7 +24,8 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "1200"))
 TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
-GEMINI_KEY = os.getenv("GEMINI_API_KEY", "")
+# Read the current AI Studio key from the server environment; never hard-code it.
+GEMINI_KEY_ENV = "GEMINI_API_KEY"
 OCR_LANG = os.getenv("OCR_LANG", "eng+chi_sim+tha+vie+jpn+kor")
 app = FastAPI(title="TRANSLAT KHMER AI STUDIO PRO", version="2027.3.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -67,9 +68,13 @@ def duration(path: Path) -> float:
 
 
 def translate_text(text: str, source: str) -> str:
-    if not GEMINI_KEY:
-        raise RuntimeError("Missing GEMINI_API_KEY. Add it in Render Environment.")
-    client = genai.Client(api_key=GEMINI_KEY)
+    api_key = os.getenv(GEMINI_KEY_ENV, "").strip()
+    if not api_key:
+        raise RuntimeError(
+            "Missing new Gemini API key. Add GEMINI_API_KEY in Render Environment "
+            "using a key created in Google AI Studio."
+        )
+    client = genai.Client(api_key=api_key)
     names = {
         "zh": "Chinese", "en": "English", "th": "Thai", "vi": "Vietnamese",
         "ja": "Japanese", "ko": "Korean", "auto": "detected source language"
@@ -81,6 +86,7 @@ def translate_text(text: str, source: str) -> str:
     )
     answer = client.models.generate_content(model=TEXT_MODEL, contents=prompt)
     result = (answer.text or "").strip()
+    client.close()
     if not result:
         raise RuntimeError("Gemini returned an empty translation.")
     return result
@@ -353,7 +359,8 @@ def home():
 def status():
     return {
         "ok": True, "version": app.version,
-        "gemini_configured": bool(GEMINI_KEY),
+        "gemini_configured": bool(os.getenv(GEMINI_KEY_ENV, "").strip()),
+        "gemini_key_source": GEMINI_KEY_ENV,
         "ffmpeg": have_ffmpeg(),
         "tesseract": have_tesseract(),
         "text_model": TEXT_MODEL,
